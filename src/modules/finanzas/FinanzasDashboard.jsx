@@ -21,14 +21,16 @@ const CATEGORIAS_ESTATICAS = {
 
 // BANCOS DE EMOJIS INDEPENDIENTES Y SEPARADOS POR TIPO
 const BANCO_EMOJIS_GASTO = ['🛒', '🍕', '🛠️', '⛽', '🍿', '💻', '🏋️', '🧼', '👕', '🎁', '🏠', '🚗', '📉', '🧸'];
-const BANCO_EMOJIS_INGRESO = ['💵', '💱', '📈', '🚀', '🔥', '🏦', '💼', '💳', '📊', '🤝', '🏆', '💎', '💰', '👑'];
+const BANCO_EMOJIS_INGRESO = ['💵', '💱', '📈', '🚀', '🔥', '🏦',  '💼', '💳', '📊', '🤝', '🏆', '💎', '💰', '👑'];
 
-export default function FinanzasDashboard() {
+
+export default function FinanzasDashboard({ abrirModalInicial = false, accionRapida = null, onModalConsumido }) {
   // Estados de datos Supabase
   const [cuentas, setCuentas] = useState([]);
   const [transacciones, setTransacciones] = useState([]);
   const [categoriasPersonalizadas, setCategoriasPersonalizadas] = useState([]);
   const [tasaBCV, setTasaBCV] = useState(0);
+  const [ultimaTasaP2P, setUltimaTasaP2P] = useState(0);
   
   // UX Estados
   const [cuentaSeleccionada, setCuentaSeleccionada] = useState('global');
@@ -86,6 +88,30 @@ export default function FinanzasDashboard() {
     setNuevoCatIcono(tipo === 'gasto' ? '🛒' : '💵');
   }, [tipo]);
 
+  useEffect(() => {
+    if (abrirModalInicial && cuentas.length > 0) {
+      if (accionRapida === 'gasto-ves') {
+        setTipo('gasto');
+        setCategoria('Comida');
+        const cuentaVES = cuentas.find(c => c.moneda === 'VES');
+        if (cuentaVES) setCuentaFormulario(cuentaVES.id);
+      } else if (accionRapida === 'p2p') {
+        setTipo('gasto');
+        setCategoria('P2P');
+        const cuentaUSDT = cuentas.find(c => c.moneda === 'USDT');
+        if (cuentaUSDT) setCuentaFormulario(cuentaUSDT.id);
+      } else if (accionRapida === 'ingreso-usdt') {
+        setTipo('ingreso');
+        setCategoria('Trading');
+        const cuentaUSDT = cuentas.find(c => c.moneda === 'USDT');
+        if (cuentaUSDT) setCuentaFormulario(cuentaUSDT.id);
+      }
+
+      setMostrarModalFormulario(true);
+      if (onModalConsumido) onModalConsumido();
+    }
+  }, [abrirModalInicial, accionRapida, cuentas]);
+
   // REORDENAMIENTO: EXTRAE "OTROS", METE LAS DINÁMICAS Y PONE "OTROS" AL FINAL
   const categoriasBase = CATEGORIAS_ESTATICAS[tipo].filter(c => c.id !== 'Otros');
   const botonOtros = CATEGORIAS_ESTATICAS[tipo].find(c => c.id === 'Otros');
@@ -123,6 +149,13 @@ export default function FinanzasDashboard() {
           setFechaTasa('Sin registro de fecha');
         }
       }
+
+      const { data: p2pHist } = await supabase
+      .from('cambios_p2p')
+      .select('tasa_cambio')
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (p2pHist?.[0]) setUltimaTasaP2P(parseFloat(p2pHist[0].tasa_cambio));
 
       // Cargar Categorías Dinámicas
       const { data: catsData } = await supabase.from('categorias_personalizadas').select('*');
@@ -300,6 +333,8 @@ export default function FinanzasDashboard() {
     e.preventDefault();
     try {
       const { data: { user } } = await supabase.auth.getUser();
+      const hoyISO = new Date().toISOString().split('T')[0];
+      const fechaFinal = fechaRegistro === hoyISO ? new Date() : new Date(fechaRegistro + 'T12:00:00');
 
       if (tipo === 'gasto' && categoria === 'P2P') {
         const u = parseFloat(p2pUsdt);
@@ -308,13 +343,13 @@ export default function FinanzasDashboard() {
 
         if (isNaN(u) || isNaN(t) || isNaN(b) || !cuentaDestinoVES) {
           alert('Completa la calculadora P2P con datos válidos, bro.');
-          return;
+          return false;
         }
 
         const cuentaOrigenObj = cuentas.find(c => c.id === cuentaFormulario);
         if (cuentaOrigenObj?.moneda === 'VES') {
           alert('Error: El P2P debe iniciar en una cuenta USDT.');
-          return;
+          return false;
         }
 
         const { error: txOrigenError } = await supabase.from('transacciones').insert([{
@@ -327,7 +362,7 @@ export default function FinanzasDashboard() {
           moneda: 'USDT',
           tipo: 'gasto',
           equivalente_usdt: Number(u.toFixed(4)),
-          fecha: new Date(fechaRegistro + 'T12:00:00') 
+          fecha: fechaFinal
         }]);
         if (txOrigenError) throw txOrigenError;
 
@@ -341,34 +376,39 @@ export default function FinanzasDashboard() {
 
         setP2pUsdt(''); setP2pTasa(''); setP2pBs('');
       } else {
-        if (!monto) return;
+        if (!monto) return false;
         const valorMonto = parseFloat(monto);
         const cuentaOrigenObj = cuentas.find(c => c.id === cuentaFormulario);
         let equivalenteUsdt = valorMonto;
 
         if (cuentaOrigenObj.moneda === 'VES') {
-          if (tasaBCV === 0) return alert('Establece la tasa BCV primero.');
+          if (tasaBCV === 0) {
+            alert('Establece la tasa BCV primero.');
+            return false;
+          }
           equivalenteUsdt = valorMonto / tasaBCV;
         }
 
         const { error } = await supabase.from('transacciones').insert([{
           user_id: user.id,
           cuenta_id: cuentaFormulario,
-          descripcion,
+          descripcion: descripcion.trim() || categoria,
           categoria,
           monto: valorMonto,
           moneda: cuentaOrigenObj.moneda,
           tipo,
           equivalente_usdt: equivalenteUsdt,
-          fecha: new Date(fechaRegistro + 'T12:00:00') 
+          fecha: fechaFinal
         }]);
         if (error) throw error;
       }
 
       setDescripcion(''); setMonto('');
       await fetchDataInicial();
+      return true;
     } catch (error) {
       alert(error.message);
+      return false;
     }
   }
 
@@ -392,6 +432,19 @@ export default function FinanzasDashboard() {
     const { error } = await supabase.from('cuentas').insert([{ user_id: user.id, nombre: nuevoNombreCuenta, moneda: nuevaMonedaCuenta }]);
     if (!error) { setNuevoNombreCuenta(''); fetchDataInicial(); }
   }
+
+  function triggerDeleteCuenta(id, nombre) {
+  setConfirmacionModal({
+    mostrar: true,
+    mensaje: `¿Seguro que deseas eliminar la billetera "${nombre}"?`,
+    onConfirm: async () => {
+      const { error } = await supabase.from('cuentas').delete().eq('id', id);
+      if (error) alert('No se puede eliminar si tiene transacciones asociadas.');
+      else fetchDataInicial();
+      setConfirmacionModal(prev => ({ ...prev, mostrar: false }));
+    }
+  });
+}
 
   return (
     <div className="min-h-screen bg-neutral-950 px-4 py-6 text-neutral-100 pb-28 select-none relative">
@@ -504,6 +557,7 @@ export default function FinanzasDashboard() {
         onClose={() => setMostrarModalFormulario(false)}
         cuentas={cuentas}
         tasaBCV={tasaBCV}
+        ultimaTasaP2P={ultimaTasaP2P}
         categoriesAMostrar={categoriesAMostrar}
         emojisParaPintar={emojisParaPintar}
         tipo={tipo}

@@ -9,9 +9,32 @@
       "purpose": "any maskable"
     }
   ],
-  "start_url": ".",
+  "start_url": "/",
   "display": "standalone",
   "theme_color": "#0a0a0a",
   "background_color": "#0a0a0a",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "shortcuts": [
+    {
+      "name": "Gasto Rápido (Bs)",
+      "short_name": "Gasto VES",
+      "description": "Registrar un gasto diario en Bolívares",
+      "url": "/?accion=gasto-ves",
+      "icons": [{ "src": "vite.svg?v=2", "sizes": "192x192" }]
+    },
+    {
+      "name": "Permuta P2P",
+      "short_name": "P2P",
+      "description": "Cambiar USDT a Bolívares",
+      "url": "/?accion=p2p",
+      "icons": [{ "src": "vite.svg?v=2", "sizes": "192x192" }]
+    },
+    {
+      "name": "Ingreso (USDT)",
+      "short_name": "Ingreso",
+      "description": "Registrar un ingreso en USDT",
+      "url": "/?accion=ingreso-usdt",
+      "icons": [{ "src": "vite.svg?v=2", "sizes": "192x192" }]
+    }
+  ]
 }

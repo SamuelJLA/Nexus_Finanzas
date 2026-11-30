@@ -419,7 +419,7 @@ export default function HabitosDashboard() {
               onClick={() => handleToggleLibroLeido(lib.id, lib.leido)}
               className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${lib.leido ? 'bg-emerald-500 border-emerald-500 text-neutral-950' : 'border-neutral-700 text-transparent'}`}
             >
-              <i className="fa-solid fa-check text-[10px]"></i>
+              <span className="text-[10px] font-black">✔</span>
             </button>
 
             <div className="w-9 h-9 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-center text-md shrink-0">{lib.icono}</div>

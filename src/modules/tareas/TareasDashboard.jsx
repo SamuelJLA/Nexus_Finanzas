@@ -34,7 +34,12 @@ export default function TareasDashboard() {
         .select('*, metas(titulo)')
         .order('completada', { ascending: true })
         .order('prioridad', { ascending: false });
-      setTareas(tareasData || []);
+      const peso = { ALTA: 1, MEDIA: 2, BAJA: 3 };
+      const ordenadas = (tareasData || []).sort((a, b) => {
+        if (a.completada !== b.completada) return a.completada ? 1 : -1;
+        return (peso[a.prioridad] || 9) - (peso[b.prioridad] || 9);
+      });
+      setTareas(ordenadas);
 
     } catch (error) {
       console.error("Error cargando tareas:", error.message);

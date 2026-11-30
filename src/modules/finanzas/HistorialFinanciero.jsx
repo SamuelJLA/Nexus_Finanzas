@@ -1,29 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 
 export default function HistorialFinanciero({ 
   transacciones, 
   tasaBCVActual, 
   soloHoy = false,
-  onEditar,  // Abre el modal de edición (donde ahora centralizas el borrado)
+  onEditar,
   onEliminar 
 }) {
   const [filtroTemporal, setFiltroTemporal] = useState('mes'); // 'dia' | 'semana' | 'mes' | 'ano'
+  const [categoriaFiltro, setCategoriaFiltro] = useState('TODAS');
+  const [busqueda, setBusqueda] = useState('');
+  const [mostrarDesglose, setMostrarDesglose] = useState(true);
   const [txDetalladaId, setTxDetalladaId] = useState(null);
 
-  // --- LÓGICA DE FILTRADO TEMPORAL ---
-  const filtrarTransacciones = (txs) => {
+  // 1. Filtrado Temporal
+  const txsPorTiempo = useMemo(() => {
     const ahora = new Date();
     
     if (soloHoy) {
-      return txs.filter(tx => new Date(tx.fecha || tx.created_at).toDateString() === ahora.toDateString());
+      return transacciones.filter(tx => new Date(tx.fecha || tx.created_at).toDateString() === ahora.toDateString());
     }
     
-    return txs.filter(tx => {
+    return transacciones.filter(tx => {
       const fechaTx = new Date(tx.fecha || tx.created_at);
-      
-      if (filtroTemporal === 'dia') {
-        return fechaTx.toDateString() === ahora.toDateString();
-      }
+      if (filtroTemporal === 'dia') return fechaTx.toDateString() === ahora.toDateString();
       if (filtroTemporal === 'semana') {
         const unaSemanaAtras = new Date();
         unaSemanaAtras.setDate(ahora.getDate() - 7);
@@ -37,14 +37,58 @@ export default function HistorialFinanciero({
       }
       return true;
     });
-  };
+  }, [transacciones, soloHoy, filtroTemporal]);
 
-  // --- AGRUPACIÓN ---
-  const transaccionesFiltradas = filtrarTransacciones(transacciones);
-  
-  const agruparPorFecha = (txs) => {
+  // 2. Métricas de Auditoría del Período (Excluyendo permutas internas P2P para no inflar gastos)
+  const auditoria = useMemo(() => {
+    let totalIngresos = 0;
+    let totalGastos = 0;
+    const mapaCategorias = {};
+
+    txsPorTiempo.forEach(tx => {
+      if (tx.categoria === 'P2P') return;
+      const valUsdt = parseFloat(tx.equivalente_usdt) || 0;
+
+      if (tx.tipo === 'ingreso') {
+        totalIngresos += valUsdt;
+      } else {
+        totalGastos += valUsdt;
+        const cat = tx.categoria || 'Otros';
+        mapaCategorias[cat] = (mapaCategorias[cat] || 0) + valUsdt;
+      }
+    });
+
+    const rankingCategorias = Object.entries(mapaCategorias)
+      .map(([nombre, montoUsdt]) => ({
+        nombre,
+        montoUsdt,
+        porcentaje: totalGastos > 0 ? Math.round((montoUsdt / totalGastos) * 100) : 0
+      }))
+      .sort((a, b) => b.montoUsdt - a.montoUsdt);
+
+    return {
+      totalIngresos,
+      totalGastos,
+      neto: totalIngresos - totalGastos,
+      rankingCategorias
+    };
+  }, [txsPorTiempo]);
+
+  // 3. Filtrado por Categoría y Texto de Búsqueda
+  const transaccionesFiltradas = useMemo(() => {
+    return txsPorTiempo.filter(tx => {
+      const pasaCategoria = categoriaFiltro === 'TODAS' || tx.categoria === categoriaFiltro;
+      const pasaBusqueda = !busqueda.trim() || 
+        tx.descripcion?.toLowerCase().includes(busqueda.toLowerCase()) ||
+        tx.categoria?.toLowerCase().includes(busqueda.toLowerCase());
+      return pasaCategoria && pasaBusqueda;
+    });
+  }, [txsPorTiempo, categoriaFiltro, busqueda]);
+
+  // 4. Agrupación por Fecha
+  const transaccionesAgrupadas = useMemo(() => {
     const grupos = {};
-    txs.forEach(tx => {
+    transaccionesFiltradas.forEach(tx => {
       const fechaObj = new Date(tx.fecha || tx.created_at);
       const fechaString = fechaObj.toLocaleDateString('es-VE', { 
         weekday: 'long', 
@@ -57,9 +101,7 @@ export default function HistorialFinanciero({
       grupos[fechaFormateada].push(tx);
     });
     return grupos;
-  };
-
-  const transaccionesAgrupadas = agruparPorFecha(transaccionesFiltradas);
+  }, [transaccionesFiltradas]);
 
   const obtenerTasaHistorica = (tx) => {
     if (tx.moneda !== 'VES' || !tx.equivalente_usdt || parseFloat(tx.equivalente_usdt) === 0) return null;
@@ -69,32 +111,128 @@ export default function HistorialFinanciero({
   return (
     <div className={`rounded-2xl bg-neutral-900 border border-neutral-800 p-4 space-y-4 ${soloHoy ? 'bg-neutral-900/40 border-neutral-900' : ''}`}>
       
+      {/* CONTROLES DE AUDITORÍA (SOLO EN VISTA COMPLETA) */}
       {!soloHoy && (
-        <div className="grid grid-cols-4 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800/40 text-[11px] font-bold text-center">
-          {['dia', 'semana', 'mes', 'ano'].map((periodo) => (
-            <button
-              key={periodo}
-              type="button"
-              onClick={() => {
-                setFiltroTemporal(periodo);
-                setTxDetalladaId(null);
-              }}
-              className={`py-1.5 rounded-lg uppercase tracking-wider transition ${
-                filtroTemporal === periodo
-                  ? 'bg-neutral-900 text-emerald-400 border border-neutral-800 shadow-inner'
-                  : 'text-neutral-500 hover:text-neutral-300'
-              }`}
-            >
-              {periodo === 'ano' ? 'Año' : periodo}
-            </button>
-          ))}
+        <div className="space-y-3">
+          {/* Selector Temporal */}
+          <div className="grid grid-cols-4 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800/40 text-[11px] font-bold text-center">
+            {['dia', 'semana', 'mes', 'ano'].map((periodo) => (
+              <button
+                key={periodo}
+                type="button"
+                onClick={() => {
+                  setFiltroTemporal(periodo);
+                  setCategoriaFiltro('TODAS');
+                  setTxDetalladaId(null);
+                }}
+                className={`py-1.5 rounded-lg uppercase tracking-wider transition ${
+                  filtroTemporal === periodo
+                    ? 'bg-neutral-900 text-emerald-400 border border-neutral-800 shadow-inner'
+                    : 'text-neutral-500 hover:text-neutral-300'
+                }`}
+              >
+                {periodo === 'ano' ? 'Año' : periodo}
+              </button>
+            ))}
+          </div>
+
+          {/* Resumen Ejecutivo del Período (USD Equivalente) */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="bg-neutral-950 border border-neutral-800/70 rounded-xl p-2.5 text-center">
+              <p className="text-[9px] font-bold text-neutral-500 uppercase">Ingresos</p>
+              <p className="text-xs font-mono font-black text-emerald-400 mt-0.5">
+                +${auditoria.totalIngresos.toFixed(2)}
+              </p>
+            </div>
+            <div className="bg-neutral-950 border border-neutral-800/70 rounded-xl p-2.5 text-center">
+              <p className="text-[9px] font-bold text-neutral-500 uppercase">Gastos</p>
+              <p className="text-xs font-mono font-black text-rose-400 mt-0.5">
+                -${auditoria.totalGastos.toFixed(2)}
+              </p>
+            </div>
+            <div className="bg-neutral-950 border border-neutral-800/70 rounded-xl p-2.5 text-center">
+              <p className="text-[9px] font-bold text-neutral-500 uppercase">Flujo Neto</p>
+              <p className={`text-xs font-mono font-black mt-0.5 ${auditoria.neto >= 0 ? 'text-cyan-400' : 'text-amber-400'}`}>
+                {auditoria.neto >= 0 ? '+' : ''}${auditoria.neto.toFixed(2)}
+              </p>
+            </div>
+          </div>
+
+          {/* Desglose de Fugas por Categoría */}
+          {auditoria.rankingCategorias.length > 0 && (
+            <div className="bg-neutral-950/80 border border-neutral-800/60 rounded-xl p-3 space-y-2.5">
+              <div className="flex justify-between items-center">
+                <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-400">
+                  📊 ¿En qué se fue el dinero?
+                </p>
+                <div className="flex items-center space-x-2">
+                  {categoriaFiltro !== 'TODAS' && (
+                    <button
+                      type="button"
+                      onClick={() => setCategoriaFiltro('TODAS')}
+                      className="text-[9px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20"
+                    >
+                      ✖ Quitar filtro ({categoriaFiltro})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMostrarDesglose(!mostrarDesglose)}
+                    className="text-[10px] text-neutral-500 font-bold"
+                  >
+                    {mostrarDesglose ? 'Ocultar' : 'Ver'}
+                  </button>
+                </div>
+              </div>
+
+              {mostrarDesglose && (
+                <div className="space-y-2 pt-1">
+                  {auditoria.rankingCategorias.map(cat => {
+                    const activa = categoriaFiltro === cat.nombre;
+                    return (
+                      <div
+                        key={cat.nombre}
+                        onClick={() => setCategoriaFiltro(activa ? 'TODAS' : cat.nombre)}
+                        className={`p-1.5 rounded-lg cursor-pointer transition ${
+                          activa ? 'bg-neutral-900 ring-1 ring-emerald-500/50' : 'hover:bg-neutral-900/40'
+                        }`}
+                      >
+                        <div className="flex justify-between text-[11px] font-mono mb-1">
+                          <span className="font-bold text-neutral-200">{cat.nombre}</span>
+                          <span className="text-neutral-400">
+                            <strong className="text-rose-400">${cat.montoUsdt.toFixed(2)}</strong> ({cat.porcentaje}%)
+                          </span>
+                        </div>
+                        <div className="w-full bg-neutral-900 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="bg-gradient-to-r from-rose-500 to-amber-400 h-full rounded-full transition-all duration-300"
+                            style={{ width: `${cat.porcentaje}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Buscador Rápido */}
+          <input
+            type="text"
+            placeholder="🔍 Buscar concepto (ej: café, repuesto, perro caliente)..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-600 focus:border-emerald-500/40 focus:outline-none"
+          />
         </div>
       )}
 
-      <div className={`space-y-4 overflow-y-auto pr-1 scrollbar-none ${soloHoy ? 'max-h-40' : 'max-h-[70vh]'}`}>
+      {/* LISTADO CRONOLÓGICO */}
+      <div className={`space-y-4 overflow-y-auto pr-1 scrollbar-none ${soloHoy ? 'max-h-44' : 'max-h-[52vh]'}`}>
         {Object.keys(transaccionesAgrupadas).length === 0 ? (
           <p className="text-xs text-neutral-500 text-center py-6 font-mono">
-            {soloHoy ? '⚡ No hay gastos registrados hoy.' : 'Sin movimientos registrados en este período.'}
+            {soloHoy ? '⚡ No hay movimientos registrados hoy.' : 'Sin movimientos para este filtro.'}
           </p>
         ) : (
           Object.keys(transaccionesAgrupadas).map((fecha) => (
@@ -114,42 +252,44 @@ export default function HistorialFinanciero({
                         onClick={() => setTxDetalladaId(esDetallada ? null : tx.id)}
                         className="flex items-center justify-between p-2.5 cursor-pointer active:bg-neutral-900/30 transition-all rounded-xl"
                       >
-                        <div className="flex items-center space-x-2.5">
-                          <div className="w-7 h-7 rounded-full bg-neutral-900 border border-neutral-800 flex items-center justify-center text-xs select-none">
+                        <div className="flex items-center space-x-2.5 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-neutral-900 border border-neutral-800 flex items-center justify-center text-xs select-none shrink-0">
                             {tx.categoria === 'P2P' ? '🔄' : tx.tipo === 'ingreso' ? '📈' : '📉'}
                           </div>
-                          <div>
-                            <p className="text-xs font-semibold text-neutral-200 tracking-tight">{tx.descripcion}</p>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-neutral-200 tracking-tight truncate">{tx.descripcion}</p>
                             <span className="text-[9px] uppercase font-mono font-bold text-neutral-500">{tx.categoria}</span>
                           </div>
                         </div>
                         
-                        <div className="text-right">
+                        <div className="text-right shrink-0 ml-2">
                           <p className={`text-xs font-bold font-mono ${tx.tipo === 'ingreso' ? 'text-emerald-400' : 'text-rose-400'}`}>
                             {tx.tipo === 'ingreso' ? '+' : '-'}
                             {parseFloat(tx.monto).toLocaleString(tx.moneda === 'USDT' ? 'en-US' : 'es-VE', { minimumFractionDigits: 2 })} {tx.moneda}
                           </p>
+                          {tx.moneda === 'VES' && tx.equivalente_usdt && (
+                            <p className="text-[9px] font-mono text-neutral-500">
+                              ≈ ${parseFloat(tx.equivalente_usdt).toFixed(2)}
+                            </p>
+                          )}
                         </div>
                       </div>
 
                       {esDetallada && (
                         <div className="px-3 pb-3 pt-2 border-t border-neutral-900/60 bg-neutral-950/80 rounded-b-xl space-y-2.5 animate-fadeIn">
-                          {/* Metadata del Registro */}
                           <div className="grid grid-cols-2 gap-y-1 text-[10px] font-mono text-neutral-400">
                             <div>Hora: <span className="text-neutral-200">{new Date(tx.fecha || tx.created_at).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', hour12: true })}</span></div>
                             <div className="text-right">Tipo: <span className="text-neutral-200 uppercase">{tx.tipo}</span></div>
                             
                             {tx.moneda === 'VES' && tx.equivalente_usdt && (
                               <>
-                                <div>Valor USD: <span className="text-emerald-400 font-bold">${parseFloat(tx.equivalente_usdt).toFixed(2)}</span></div>
-                                <div className="text-right">Tasa aplicada: <span className="text-amber-400 font-bold">{tasaHistorica ? `${tasaHistorica} Bs/$` : `${tasaBCVActual.toFixed(2)} Bs`}</span></div>
+                                <div>Equivalente: <span className="text-emerald-400 font-bold">${parseFloat(tx.equivalente_usdt).toFixed(2)}</span></div>
+                                <div className="text-right">Tasa aplicada: <span className="text-amber-400 font-bold">{tasaHistorica ? `${tasaHistorica} Bs` : `${tasaBCVActual.toFixed(2)} Bs`}</span></div>
                               </>
                             )}
                           </div>
 
-                          {/* ⚙️ ACCIONES DISPONIBLES DE AUDITORÍA */}
                           <div className="flex justify-end items-center pt-2 border-t border-neutral-900/40">
-                            {/* Botón único de Modificar */}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -158,13 +298,9 @@ export default function HistorialFinanciero({
                               }}
                               className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-300 hover:text-white transition font-mono text-[9px] font-bold uppercase tracking-wider active:scale-95"
                             >
-                              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3 text-neutral-400">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
-                              </svg>
-                               <span>Editar Registro</span>
+                              <span>✏️ Editar Registro</span>
                             </button>
                           </div>
-
                         </div>
                       )}
                     </div>
