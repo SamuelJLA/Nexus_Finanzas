@@ -2,7 +2,8 @@ import React, { useState, useMemo } from 'react';
 
 export default function HistorialFinanciero({ 
   transacciones, 
-  tasaBCVActual, 
+  tasaBCVActual,
+  categorias = [],
   soloHoy = false,
   onEditar,
   onEliminar 
@@ -39,6 +40,38 @@ export default function HistorialFinanciero({
     });
   }, [transacciones, soloHoy, filtroTemporal]);
 
+  // Mapa para traducir IDs de categoría a "Icono + Nombre legible"
+  const resolverCategoriaVisual = (catId) => {
+    if (!catId) return { id: 'Otros', etiqueta: '💰 Otros', nombreLimpio: 'Otros' };
+    
+    const encontrada = categorias.find(
+      c => c.id === catId || c.nombre === catId
+    );
+
+    if (encontrada) {
+      const icono = encontrada.icon || encontrada.icono || '📌';
+      const nombre = encontrada.label || encontrada.nombre;
+      return { id: catId, etiqueta: `${icono} ${nombre}`, nombreLimpio: nombre };
+    }
+
+    // Fallback por si es una categoría histórica que ya no está en el array
+    const mapaRespaldo = {
+      Comida: '🍔 Alimentación',
+      Moto: '🏍️ Bera BRZ',
+      Servicios: '⚡ Servicios',
+      Salud: '🏥 Salud',
+      Trading: '📈 Trading',
+      Sueldo: '💼 Sueldo IT',
+      Otros: '💰 Otros'
+    };
+
+    return {
+      id: catId,
+      etiqueta: mapaRespaldo[catId] || `📌 ${catId}`,
+      nombreLimpio: mapaRespaldo[catId] || catId
+    };
+  };
+
   // 2. Métricas de Auditoría del Período (Excluyendo permutas internas P2P para no inflar gastos)
   const auditoria = useMemo(() => {
     let totalIngresos = 0;
@@ -53,16 +86,22 @@ export default function HistorialFinanciero({
         totalIngresos += valUsdt;
       } else {
         totalGastos += valUsdt;
-        const cat = tx.categoria || 'Otros';
-        mapaCategorias[cat] = (mapaCategorias[cat] || 0) + valUsdt;
+        const catId = tx.categoria || 'Otros';
+        if (!mapaCategorias[catId]) {
+          mapaCategorias[catId] = {
+            id: catId,
+            etiqueta: resolverCategoriaVisual(catId).etiqueta,
+            montoUsdt: 0
+          };
+        }
+        mapaCategorias[catId].montoUsdt += valUsdt;
       }
     });
 
-    const rankingCategorias = Object.entries(mapaCategorias)
-      .map(([nombre, montoUsdt]) => ({
-        nombre,
-        montoUsdt,
-        porcentaje: totalGastos > 0 ? Math.round((montoUsdt / totalGastos) * 100) : 0
+    const rankingCategorias = Object.values(mapaCategorias)
+      .map((item) => ({
+        ...item,
+        porcentaje: totalGastos > 0 ? Math.round((item.montoUsdt / totalGastos) * 100) : 0
       }))
       .sort((a, b) => b.montoUsdt - a.montoUsdt);
 
@@ -188,17 +227,17 @@ export default function HistorialFinanciero({
               {mostrarDesglose && (
                 <div className="space-y-2 pt-1">
                   {auditoria.rankingCategorias.map(cat => {
-                    const activa = categoriaFiltro === cat.nombre;
+                    const activa = categoriaFiltro === cat.id;
                     return (
                       <div
-                        key={cat.nombre}
-                        onClick={() => setCategoriaFiltro(activa ? 'TODAS' : cat.nombre)}
+                        key={cat.id}
+                        onClick={() => setCategoriaFiltro(activa ? 'TODAS' : cat.id)}
                         className={`p-1.5 rounded-lg cursor-pointer transition ${
                           activa ? 'bg-neutral-900 ring-1 ring-emerald-500/50' : 'hover:bg-neutral-900/40'
                         }`}
                       >
                         <div className="flex justify-between text-[11px] font-mono mb-1">
-                          <span className="font-bold text-neutral-200">{cat.nombre}</span>
+                          <span className="font-bold text-neutral-200">{cat.etiqueta}</span>
                           <span className="text-neutral-400">
                             <strong className="text-rose-400">${cat.montoUsdt.toFixed(2)}</strong> ({cat.porcentaje}%)
                           </span>
@@ -258,7 +297,7 @@ export default function HistorialFinanciero({
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-neutral-200 tracking-tight truncate">{tx.descripcion}</p>
-                            <span className="text-[9px] uppercase font-mono font-bold text-neutral-500">{tx.categoria}</span>
+                            <span className="text-[9px] uppercase font-mono font-bold text-neutral-500">{resolverCategoriaVisual(tx.categoria).etiqueta}</span>
                           </div>
                         </div>
                         

@@ -536,6 +536,7 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
         <HistorialFinanciero 
           transacciones={transaccionesFiltradas} 
           tasaBCVActual={tasaBCV} 
+          categorias={categoriesAMostrar}
           soloHoy={true} 
           onEditar={handlePrepararEdicion}
           onEliminar={triggerEliminarTx}
@@ -604,6 +605,7 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
           <HistorialFinanciero 
             transacciones={transaccionesFiltradas} 
             tasaBCVActual={tasaBCV} 
+            categorias={categoriesAMostrar}
             soloHoy={false}
             onEditar={(tx) => {
               setMostrarHistorialAvanzado(false); 
@@ -616,7 +618,7 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
 
       {/* MODAL: CREAR CATEGORÍA PERSONALIZADA */}
       {mostrarModalCategoria && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[250] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-5 w-full max-w-sm space-y-4">
             <h3 className="text-sm font-black text-white uppercase tracking-wider">
               Añadir Categoría ({tipo === 'gasto' ? 'Gasto' : 'Ingreso'})
