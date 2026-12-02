@@ -111,7 +111,7 @@ export default function HistorialFinanciero({
       neto: totalIngresos - totalGastos,
       rankingCategorias
     };
-  }, [txsPorTiempo]);
+  }, [txsPorTiempo, categorias]);
 
   // 3. Filtrado por Categoría y Texto de Búsqueda
   const transaccionesFiltradas = useMemo(() => {
@@ -147,6 +147,16 @@ export default function HistorialFinanciero({
     return (parseFloat(tx.monto) / parseFloat(tx.equivalente_usdt)).toFixed(2);
   };
 
+  const obtenerDescripcionLimpia = (tx) => {
+    const esUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      (tx.descripcion || '').trim()
+    );
+    if (!tx.descripcion || esUUID) {
+      return resolverCategoriaVisual(tx.categoria).nombreLimpio;
+    }
+    return tx.descripcion;
+  };
+
   return (
     <div className={`rounded-2xl bg-neutral-900 border border-neutral-800 p-4 space-y-4 ${soloHoy ? 'bg-neutral-900/40 border-neutral-900' : ''}`}>
       
@@ -154,8 +164,8 @@ export default function HistorialFinanciero({
       {!soloHoy && (
         <div className="space-y-3">
           {/* Selector Temporal */}
-          <div className="grid grid-cols-4 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800/40 text-[11px] font-bold text-center">
-            {['dia', 'semana', 'mes', 'ano'].map((periodo) => (
+          <div className="grid grid-cols-5 gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800/40 text-[10px] font-bold text-center">
+            {['dia', 'semana', 'mes', 'ano', 'todo'].map((periodo) => (
               <button
                 key={periodo}
                 type="button"
@@ -211,7 +221,7 @@ export default function HistorialFinanciero({
                       onClick={() => setCategoriaFiltro('TODAS')}
                       className="text-[9px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20"
                     >
-                      ✖ Quitar filtro ({categoriaFiltro})
+                      ✖ Quitar filtro ({resolverCategoriaVisual(categoriaFiltro).nombreLimpio})
                     </button>
                   )}
                   <button
@@ -296,7 +306,7 @@ export default function HistorialFinanciero({
                             {tx.categoria === 'P2P' ? '🔄' : tx.tipo === 'ingreso' ? '📈' : '📉'}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-neutral-200 tracking-tight truncate">{tx.descripcion}</p>
+                            <p className="text-xs font-semibold text-neutral-200 tracking-tight truncate">{obtenerDescripcionLimpia(tx)}</p>
                             <span className="text-[9px] uppercase font-mono font-bold text-neutral-500">{resolverCategoriaVisual(tx.categoria).etiqueta}</span>
                           </div>
                         </div>

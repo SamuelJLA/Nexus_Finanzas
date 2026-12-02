@@ -402,10 +402,13 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
           equivalenteUsdt = valorMonto / tasaBCV;
         }
 
+        const catObj = categoriesAMostrar.find(c => (c.id || c.nombre) === categoria);
+        const nombreCategoriaLegible = catObj ? (catObj.label || catObj.nombre) : categoria;
+
         const { error } = await supabase.from('transacciones').insert([{
           user_id: user.id,
           cuenta_id: cuentaFormulario,
-          descripcion: descripcion.trim() || categoria,
+          descripcion: descripcion.trim() || nombreCategoriaLegible,
           categoria,
           monto: valorMonto,
           moneda: cuentaOrigenObj.moneda,
@@ -549,8 +552,12 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
         <HistorialFinanciero 
           transacciones={transaccionesFiltradas} 
           tasaBCVActual={tasaBCV} 
-          categorias={categoriesAMostrar}
-          soloHoy={true} 
+          categorias={[
+            ...CATEGORIAS_ESTATICAS.gasto,
+            ...CATEGORIAS_ESTATICAS.ingreso,
+            ...categoriasPersonalizadas
+          ]}
+          soloHoy={true} // (y soloHoy={false} en el modal de auditoría)
           onEditar={handlePrepararEdicion}
           onEliminar={triggerEliminarTx}
         />
