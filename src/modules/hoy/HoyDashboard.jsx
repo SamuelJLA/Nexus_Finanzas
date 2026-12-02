@@ -27,7 +27,7 @@ export default function HoyDashboard({ onAbrirModalGasto, onIrA }) {
       // 1. Finanzas Rápidas (Saldo Global + Gasto de Hoy + BCV)
       const [{ data: bcvData }, { data: txData }] = await Promise.all([
         supabase.from('tasas_referencia').select('tasa_bcv').limit(1),
-        supabase.from('transacciones').select('tipo, categoria, equivalente_usdt, fecha, created_at')
+        supabase.from('transacciones').select('tipo, categoria, equivalente_usdt, fecha')
       ]);
 
       if (bcvData?.[0]) setTasaBCV(parseFloat(bcvData[0].tasa_bcv));
