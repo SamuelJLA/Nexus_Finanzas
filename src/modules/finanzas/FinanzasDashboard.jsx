@@ -54,6 +54,7 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
   const [nuevoCatNombre, setNuevoCatNombre] = useState('');
   const [nuevoCatIcono, setNuevoCatIcono] = useState('🛒');
 
+  const [volviendoDeAuditoria, setVolviendoDeAuditoria] = useState(false);
   const [txParaEditar, setTxParaEditar] = useState(null);
   const [editMonto, setEditMonto] = useState('');
   const [editDescripcion, setEditDescripcion] = useState('');
@@ -192,13 +193,33 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
       const { data: txData } = await supabase.from('transacciones').select('*').order('fecha', { ascending: false });
       setTransacciones(txData || []);
 
-      if (txData) {
-        const total = txData.reduce((acc, tx) => {
-          if (tx.categoria === 'P2P') return acc; 
-          const valor = parseFloat(tx.equivalente_usdt);
-          return tx.tipo === 'ingreso' ? acc + valor : acc - valor;
+      if (txData && cuentasData) {
+        const tasaActual = bcvData && bcvData.length > 0 ? parseFloat(bcvData[0].tasa_bcv) : 0;
+
+        const patrimonioEnVivo = cuentasData.reduce((totalGlobal, cta) => {
+          const saldoCta = txData.reduce((acc, tx) => {
+            if (tx.cuenta_id === cta.id) {
+              return tx.tipo === 'ingreso' ? acc + parseFloat(tx.monto) : acc - parseFloat(tx.monto);
+            }
+            if (tx.cuenta_destino_id === cta.id && tx.categoria === 'P2P') {
+              if (cta.moneda === 'VES') {
+                const bsMatch = tx.descripcion.match(/=>\s*([0-9.]+)\s*Bs/);
+                if (bsMatch) return acc + parseFloat(bsMatch[1]);
+              } else if (cta.moneda === 'USDT') {
+                const usdtMatch = tx.descripcion.match(/=>\s*([0-9.]+)\s*USDT/);
+                if (usdtMatch) return acc + parseFloat(usdtMatch[1]);
+                return acc + (parseFloat(tx.equivalente_usdt) || 0);
+              }
+            }
+            return acc;
+          }, 0);
+
+          if (cta.moneda === 'USDT') return totalGlobal + saldoCta;
+          if (cta.moneda === 'VES' && tasaActual > 0) return totalGlobal + (saldoCta / tasaActual);
+          return totalGlobal;
         }, 0);
-        setBalanceGlobalUSDT(total);
+
+        setBalanceGlobalUSDT(patrimonioEnVivo);
       }
     } catch (error) {
       console.error(error.message);
@@ -557,8 +578,11 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
             ...CATEGORIAS_ESTATICAS.ingreso,
             ...categoriasPersonalizadas
           ]}
-          soloHoy={true} // (y soloHoy={false} en el modal de auditoría)
-          onEditar={handlePrepararEdicion}
+          soloHoy={true}
+          onEditar={(tx) => {
+            setVolviendoDeAuditoria(false);
+            handlePrepararEdicion(tx);
+          }}
           onEliminar={triggerEliminarTx}
         />
       </div>
@@ -630,7 +654,8 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
             categorias={categoriesAMostrar}
             soloHoy={false}
             onEditar={(tx) => {
-              setMostrarHistorialAvanzado(false); 
+              setVolviendoDeAuditoria(true);
+              setMostrarHistorialAvanzado(false);
               handlePrepararEdicion(tx);
             }}
             onEliminar={triggerEliminarTx}
@@ -713,8 +738,11 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
                 <button 
                   type="button" 
                   onClick={() => {
-                    setTxParaEditar(null); // Quita la edición
-                    setMostrarHistorialAvanzado(true); // ◄ Vuelve a levantar la vista de auditoría completa de forma fluida
+                    setTxParaEditar(null);
+                    if (volviendoDeAuditoria) {
+                      setMostrarHistorialAvanzado(true);
+                      setVolviendoDeAuditoria(false);
+                    }
                   }} 
                   className="bg-neutral-950 border border-neutral-800 rounded-xl p-2.5 text-xs font-bold text-neutral-400"
                 >

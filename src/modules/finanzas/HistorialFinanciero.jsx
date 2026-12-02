@@ -65,10 +65,12 @@ export default function HistorialFinanciero({
       Otros: '💰 Otros'
     };
 
+    const esUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(catId.trim());
+
     return {
       id: catId,
-      etiqueta: mapaRespaldo[catId] || `📌 ${catId}`,
-      nombreLimpio: mapaRespaldo[catId] || catId
+      etiqueta: esUUID ? '📌 General' : (mapaRespaldo[catId] || `📌 ${catId}`),
+      nombreLimpio: esUUID ? 'General' : (mapaRespaldo[catId] || catId)
     };
   };
 
