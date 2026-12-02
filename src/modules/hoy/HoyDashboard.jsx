@@ -43,7 +43,7 @@ export default function HoyDashboard({ onAbrirModalGasto, onIrA }) {
           if (tx.tipo === 'ingreso') saldo += val;
           else {
             saldo -= val;
-            if (new Date(tx.fecha || tx.created_at).toDateString() === hoyStr) {
+            if (new Date(tx.fecha).toDateString() === hoyStr) {
               gastadoHoy += val;
             }
           }
