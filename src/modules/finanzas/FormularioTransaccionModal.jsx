@@ -266,9 +266,14 @@ export default function FormularioTransaccionModal({
             <select 
               value={cuentaFormulario} 
               onChange={(e) => setCuentaFormulario(e.target.value)} 
-              className="col-span-5 bg-neutral-950 border border-neutral-800 rounded-xl p-3 text-xs font-bold text-emerald-400 focus:outline-none truncate"
+              className={`${esCategoriaP2P ? 'col-span-12' : 'col-span-5'} bg-neutral-950 border border-neutral-800 rounded-xl p-3 text-xs font-bold text-emerald-400 focus:outline-none truncate`}
             >
-              {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre} ({c.moneda})</option>)}
+              {(esCategoriaP2P
+                ? cuentas.filter(c => c.moneda === (p2pDireccion === 'USDT_A_VES' ? 'USDT' : 'VES'))
+                : cuentas
+              ).map(c => (
+                <option key={c.id} value={c.id}>{c.nombre} ({c.moneda})</option>
+              ))}
             </select>
 
             {!esCategoriaP2P && (
