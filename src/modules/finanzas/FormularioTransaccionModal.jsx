@@ -17,6 +17,8 @@ export default function FormularioTransaccionModal({
   setDescripcion,
   monto,
   setMonto,
+  p2pDireccion,
+  setP2pDireccion,
   p2pUsdt,
   setP2pUsdt,
   p2pTasa,
@@ -130,53 +132,75 @@ export default function FormularioTransaccionModal({
             </div>
           )}
 
-          {/* Flujo Estándar vs P2P */}
-          {esCategoriaP2P ? (
+           {esCategoriaP2P ? (
             <div className="bg-neutral-950 border border-purple-500/30 rounded-2xl p-4 space-y-3">
-              <div className="flex justify-between items-center pb-1 border-b border-neutral-900">
-                <p className="text-[10px] font-black text-purple-400 uppercase tracking-widest">Calculadora P2P (Regla de 3)</p>
-                {ultimaTasaP2P > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => { setP2pTasa(ultimaTasaP2P.toString()); }}
-                    className="text-[9px] font-mono bg-purple-500/10 text-purple-300 border border-purple-500/20 px-2 py-0.5 rounded-md"
-                  >
-                    Usar última: {ultimaTasaP2P}
-                  </button>
-                )}
+              {/* Switch de Dirección P2P */}
+              <div className="grid grid-cols-2 gap-1.5 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
+                <button
+                  type="button"
+                  onClick={() => setP2pDireccion('USDT_A_VES')}
+                  className={`py-1.5 rounded-lg text-[10px] font-mono font-bold transition ${
+                    p2pDireccion === 'USDT_A_VES'
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
+                      : 'text-neutral-500'
+                  }`}
+                >
+                  USDT ➔ Bs (Vender)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setP2pDireccion('VES_A_USDT')}
+                  className={`py-1.5 rounded-lg text-[10px] font-mono font-bold transition ${
+                    p2pDireccion === 'VES_A_USDT'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      : 'text-neutral-500'
+                  }`}
+                >
+                  Bs ➔ USDT (Comprar)
+                </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              {/* Solo 2 campos: USDT y Bs */}
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[9px] text-neutral-500 font-bold mb-1 uppercase text-center">USDT</label>
+                  <label className="block text-[9px] text-neutral-500 font-bold mb-1 uppercase text-center">
+                    {p2pDireccion === 'USDT_A_VES' ? 'Envías USDT' : 'Recibes USDT'}
+                  </label>
                   <input 
-                    type="number" inputMode="decimal" step="any" placeholder="0.00" value={p2pUsdt} 
-                    onChange={(e) => setP2pUsdt(e.target.value)} onBlur={ejecutarCalculoP2P}
-                    className="w-full rounded-xl bg-neutral-900 border border-neutral-800 p-2.5 text-sm text-center font-mono font-bold text-white focus:border-purple-500 focus:outline-none" 
+                    type="number" inputMode="decimal" step="any" required placeholder="0.00" value={p2pUsdt} 
+                    onChange={(e) => setP2pUsdt(e.target.value)}
+                    className="w-full rounded-xl bg-neutral-900 border border-neutral-800 p-3 text-base text-center font-mono font-bold text-white focus:border-purple-500 focus:outline-none" 
                   />
                 </div>
                 <div>
-                  <label className="block text-[9px] text-neutral-500 font-bold mb-1 uppercase text-center">Tasa Bs</label>
+                  <label className="block text-[9px] text-neutral-500 font-bold mb-1 uppercase text-center">
+                    {p2pDireccion === 'USDT_A_VES' ? 'Recibes Bs' : 'Pagas Bs'}
+                  </label>
                   <input 
-                    type="number" inputMode="decimal" step="any" placeholder="0.00" value={p2pTasa} 
-                    onChange={(e) => setP2pTasa(e.target.value)} onBlur={ejecutarCalculoP2P}
-                    className="w-full rounded-xl bg-neutral-900 border border-neutral-800 p-2.5 text-sm text-center font-mono font-bold text-white focus:border-purple-500 focus:outline-none" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-[9px] text-neutral-500 font-bold mb-1 uppercase text-center">Recibes Bs</label>
-                  <input 
-                    type="number" inputMode="decimal" step="any" placeholder="0.00" value={p2pBs} 
-                    onChange={(e) => setP2pBs(e.target.value)} onBlur={ejecutarCalculoP2P}
-                    className="w-full rounded-xl bg-neutral-900 border border-neutral-800 p-2.5 text-sm text-center font-mono font-bold text-white focus:border-purple-500 focus:outline-none" 
+                    type="number" inputMode="decimal" step="any" required placeholder="0.00" value={p2pBs} 
+                    onChange={(e) => setP2pBs(e.target.value)}
+                    className="w-full rounded-xl bg-neutral-900 border border-neutral-800 p-3 text-base text-center font-mono font-bold text-white focus:border-purple-500 focus:outline-none" 
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-2 text-xs">
-                <span className="text-[10px] text-neutral-400 font-bold uppercase">Banco Destino VES:</span>
+              {/* Tasa implícita automática (solo visual) */}
+              {parseFloat(p2pUsdt) > 0 && parseFloat(p2pBs) > 0 && (
+                <p className="text-[10px] font-mono text-center text-neutral-400">
+                  Tasa resultante: <strong className="text-purple-400">{(parseFloat(p2pBs) / parseFloat(p2pUsdt)).toFixed(2)} Bs/$</strong>
+                </p>
+              )}
+
+              {/* Selector de Cuenta Destino según dirección */}
+              <div className="flex items-center justify-between pt-2 border-t border-neutral-900 text-xs">
+                <span className="text-[10px] text-neutral-400 font-bold uppercase">
+                  {p2pDireccion === 'USDT_A_VES' ? 'Recibes en (VES):' : 'Recibes en (USDT):'}
+                </span>
                 <select value={cuentaDestinoVES} onChange={(e) => setCuentaDestinoVES(e.target.value)} className="bg-neutral-900 border border-neutral-800 rounded-lg p-1.5 text-xs text-amber-400 font-bold focus:outline-none">
-                  {cuentas.filter(c => c.moneda === 'VES').map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                  {cuentas
+                    .filter(c => c.moneda === (p2pDireccion === 'USDT_A_VES' ? 'VES' : 'USDT'))
+                    .map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)
+                  }
                 </select>
               </div>
             </div>
