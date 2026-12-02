@@ -69,6 +69,8 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
   // Estados EXCLUSIVOS del flujo P2P
   const [p2pUsdt, setP2pUsdt] = useState('');
   const [p2pTasa, setP2pTasa] = useState('');
+  const [p2pDireccion, setP2pDireccion] = useState('USDT_A_VES'); // 'USDT_A_VES' | 'VES_A_USDT'
+  const [mostrarInputEmojiNativo, setMostrarInputEmojiNativo] = useState(false);
   const [p2pBs, setP2pBs] = useState('');
   const [cuentaDestinoVES, setCuentaDestinoVES] = useState('');
 
@@ -87,6 +89,20 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
     setCategoria(defaultCat);
     setNuevoCatIcono(tipo === 'gasto' ? '🛒' : '💵');
   }, [tipo]);
+
+  useEffect(() => {
+  if (categoria === 'P2P' && cuentas.length > 0) {
+    const ctaUsdt = cuentas.find(c => c.moneda === 'USDT');
+    const ctaVes = cuentas.find(c => c.moneda === 'VES');
+    if (p2pDireccion === 'USDT_A_VES') {
+      if (ctaUsdt) setCuentaFormulario(ctaUsdt.id);
+      if (ctaVes) setCuentaDestinoVES(ctaVes.id);
+    } else {
+      if (ctaVes) setCuentaFormulario(ctaVes.id);
+      if (ctaUsdt) setCuentaDestinoVES(ctaUsdt.id);
+    }
+  }
+}, [categoria, p2pDireccion, cuentas]);
 
   useEffect(() => {
     if (abrirModalInicial && cuentas.length > 0) {
@@ -313,13 +329,14 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
         return tx.tipo === 'ingreso' ? acc + parseFloat(tx.monto) : acc - parseFloat(tx.monto);
       }
       if (tx.cuenta_destino_id === cuenta.id && tx.categoria === 'P2P') {
-        const bsMatch = tx.descripcion.match(/=>\s*([0-9.]+)\s*Bs/);
-        if (bsMatch) return acc + parseFloat(bsMatch[1]);
-        
-        const descMatch = tx.descripcion.match(/\(([^)]+)\)/);
-        const tasaExtraida = descMatch ? parseFloat(descMatch[1].replace(' Bs/$', '')) : 0;
-        const bolivaresReales = tasaExtraida > 0 ? (tx.monto * tasaExtraida) : (tx.monto * (tx.equivalente_usdt || 1));
-        return acc + bolivaresReales;
+        if (cuenta.moneda === 'VES') {
+          const bsMatch = tx.descripcion.match(/=>\s*([0-9.]+)\s*Bs/);
+          if (bsMatch) return acc + parseFloat(bsMatch[1]);
+        } else if (cuenta.moneda === 'USDT') {
+          const usdtMatch = tx.descripcion.match(/=>\s*([0-9.]+)\s*USDT/);
+          if (usdtMatch) return acc + parseFloat(usdtMatch[1]);
+          return acc + (parseFloat(tx.equivalente_usdt) || 0);
+        }
       }
       return acc;
     }, 0);
@@ -338,43 +355,39 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
 
       if (tipo === 'gasto' && categoria === 'P2P') {
         const u = parseFloat(p2pUsdt);
-        const t = parseFloat(p2pTasa);
         const b = parseFloat(p2pBs);
 
-        if (isNaN(u) || isNaN(t) || isNaN(b) || !cuentaDestinoVES) {
-          alert('Completa la calculadora P2P con datos válidos, bro.');
+        if (isNaN(u) || u <= 0 || isNaN(b) || b <= 0 || !cuentaDestinoVES) {
+          alert('Ingresa el monto en USDT y en Bs, bro.');
           return false;
         }
 
-        const cuentaOrigenObj = cuentas.find(c => c.id === cuentaFormulario);
-        if (cuentaOrigenObj?.moneda === 'VES') {
-          alert('Error: El P2P debe iniciar en una cuenta USDT.');
-          return false;
-        }
+        const tasaImplicita = b / u;
+        const esVentaUsdt = p2pDireccion === 'USDT_A_VES';
 
         const { error: txOrigenError } = await supabase.from('transacciones').insert([{
           user_id: user.id,
-          cuenta_id: cuentaFormulario, 
+          cuenta_id: cuentaFormulario,
           cuenta_destino_id: cuentaDestinoVES,
-          descripcion: `Venta P2P (${t.toFixed(2)} Bs/$) => ${b.toFixed(2)} Bs`,
+          descripcion: esVentaUsdt
+            ? `Venta P2P (${tasaImplicita.toFixed(2)} Bs/$) => ${b.toFixed(2)} Bs`
+            : `Compra P2P (${tasaImplicita.toFixed(2)} Bs/$) => ${u.toFixed(4)} USDT`,
           categoria: 'P2P',
-          monto: Number(u.toFixed(4)), 
-          moneda: 'USDT',
+          monto: esVentaUsdt ? Number(u.toFixed(4)) : Number(b.toFixed(2)),
+          moneda: esVentaUsdt ? 'USDT' : 'VES',
           tipo: 'gasto',
           equivalente_usdt: Number(u.toFixed(4)),
           fecha: fechaFinal
         }]);
         if (txOrigenError) throw txOrigenError;
 
-        const { error: p2pTableError } = await supabase.from('cambios_p2p').insert([{
+        await supabase.from('cambios_p2p').insert([{
           user_id: user.id,
-          tasa_cambio: Number(t.toFixed(2)),
-          descripcion: `Dashboard: Procesado exacto de ${b.toFixed(2)} Bs`
+          tasa_cambio: Number(tasaImplicita.toFixed(2)),
+          descripcion: esVentaUsdt ? `Venta P2P: ${b.toFixed(2)} Bs` : `Compra P2P: ${u.toFixed(4)} USDT`
         }]);
-        
-        if (p2pTableError) console.error("Aviso opcional en cambios_p2p:", p2pTableError.message);
 
-        setP2pUsdt(''); setP2pTasa(''); setP2pBs('');
+        setP2pUsdt(''); setP2pBs('');
       } else {
         if (!monto) return false;
         const valorMonto = parseFloat(monto);
@@ -629,12 +642,37 @@ export default function FinanzasDashboard({ abrirModalInicial = false, accionRap
                 <input type="text" required value={nuevoCatNombre} onChange={(e) => setNuevoCatNombre(e.target.value)} className="w-full bg-neutral-950 border border-neutral-800 rounded-xl p-3 text-xs text-white focus:outline-none" placeholder="Ej: Gimnasio, Repuestos" />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-neutral-500 uppercase mb-2">Selecciona Icono Coherente</label>
-                <div className="grid grid-cols-7 gap-2 max-h-24 overflow-y-auto p-1 bg-neutral-950 rounded-xl border border-neutral-800/60">
+                <label className="block text-[10px] font-bold text-neutral-500 uppercase mb-2">Selecciona Icono</label>
+                <div className="grid grid-cols-7 gap-2 max-h-28 overflow-y-auto p-1.5 bg-neutral-950 rounded-xl border border-neutral-800/60">
                   {emojisParaPintar.map(emoji => (
-                    <button key={emoji} type="button" onClick={() => setNuevoCatIcono(emoji)} className={`p-2 rounded-lg text-md transition ${nuevoCatIcono === emoji ? 'bg-emerald-500/20 border border-emerald-500' : 'bg-transparent border border-transparent'}`}>{emoji}</button>
+                    <button key={emoji} type="button" onClick={() => { setNuevoCatIcono(emoji); setMostrarInputEmojiNativo(false); }} className={`p-2 rounded-lg text-md transition ${nuevoCatIcono === emoji ? 'bg-emerald-500/20 border border-emerald-500' : 'bg-transparent border border-transparent'}`}>{emoji}</button>
                   ))}
+                  {/* Botón + para teclado nativo */}
+                  <button
+                    type="button"
+                    onClick={() => setMostrarInputEmojiNativo(!mostrarInputEmojiNativo)}
+                    className={`p-2 rounded-lg text-xs font-black transition border ${mostrarInputEmojiNativo ? 'bg-emerald-500 text-neutral-950 border-emerald-400' : 'bg-neutral-900 text-emerald-400 border-neutral-800'}`}
+                  >
+                    ＋
+                  </button>
                 </div>
+
+                {mostrarInputEmojiNativo && (
+                  <div className="mt-2 flex items-center justify-between bg-neutral-950 border border-emerald-500/40 rounded-xl px-3 py-2">
+                    <span className="text-[10px] text-neutral-400 font-medium">Pega o escribe un emoji de tu teclado:</span>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={nuevoCatIcono}
+                      onChange={(e) => {
+                        // Toma el último carácter/emoji ingresado
+                        const chars = Array.from(e.target.value);
+                        if (chars.length > 0) setNuevoCatIcono(chars[chars.length - 1]);
+                      }}
+                      className="w-12 bg-neutral-900 border border-neutral-800 rounded-lg p-1 text-center text-lg focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2 pt-2">
                 <button type="button" onClick={() => setMostrarModalCategoria(false)} className="bg-neutral-950 border border-neutral-800 rounded-xl p-2.5 text-xs font-bold text-neutral-400">Cancelar</button>
