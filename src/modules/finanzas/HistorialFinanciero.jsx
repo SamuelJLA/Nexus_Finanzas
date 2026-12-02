@@ -36,7 +36,7 @@ export default function HistorialFinanciero({
       if (filtroTemporal === 'ano') {
         return fechaTx.getFullYear() === ahora.getFullYear();
       }
-      return true;
+      if (filtroTemporal === 'todo') return true;
     });
   }, [transacciones, soloHoy, filtroTemporal]);
 
